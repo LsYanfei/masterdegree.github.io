@@ -893,21 +893,23 @@
              * ===================================================================== */
             var CONFIG = {
                 rootGroup: "其他资料",
+                // 文档统一放在这些「容器」目录里时，不把容器名当成分组名
+                wrapperDirs: ["assets"],
                 groupOrder: ["政治", "计算机", "数学", "英语", "其他资料"],
                 // 部署时生成的 md-index.js 缺失时使用（例如用 file:// 直接打开页面）
                 fallbackDocuments: [
-                    "马原.md",
-                    "毛中特.md",
-                    "史纲.md",
-                    "习思想.md",
-                    "思想、道德、法治.md",
-                    "数据结构31.md",
-                    "计网28.md",
-                    "计组28.md",
-                    "操作系统16.md",
-                    "数学概念.md",
-                    "数学解法.md",
-                    "QA.md"
+                    "assets/马原.md",
+                    "assets/毛中特.md",
+                    "assets/史纲.md",
+                    "assets/习思想.md",
+                    "assets/思想、道德、法治.md",
+                    "assets/数据结构31.md",
+                    "assets/计网28.md",
+                    "assets/计组28.md",
+                    "assets/操作系统16.md",
+                    "assets/数学概念.md",
+                    "assets/数学解法.md",
+                    "assets/QA.md"
                 ]
             };
 
@@ -954,9 +956,22 @@
 
             function stripExt(file) { return file.replace(/\.(md|markdown)$/i, ""); }
 
+            function isWrapperDir(name) {
+                return (CONFIG.wrapperDirs || []).indexOf(String(name || "").toLowerCase()) >= 0;
+            }
+
+            /** 分组名：跳过 assets 这类容器目录后取下一级，根目录文档归入默认分组 */
             function groupOf(file) {
                 var parts = file.split("/");
+                if (parts.length > 1 && isWrapperDir(parts[0])) parts = parts.slice(1);
                 return parts.length > 1 ? parts[0] : CONFIG.rootGroup;
+            }
+
+            /** 去掉容器目录后的展示路径，例如 assets/政治/马原.md -> 政治/马原.md */
+            function docRelativePath(file) {
+                var parts = String(file || "").split("/");
+                if (parts.length > 1 && isWrapperDir(parts[0])) return parts.slice(1).join("/");
+                return parts.join("/");
             }
 
             function baseName(file) {
@@ -1000,13 +1015,15 @@
                 if (!target$.path) return "";
                 if (target$.absolute) {
                     var top = target$.path.split("/")[0].toLowerCase();
-                    // 1) 清单里确实有这个文件（例如根目录的 /QA.md）
-                    // 2) 第一段是已知目录（例如 /政治/史纲.md）
-                    // 3) 文档本身在子目录里，此时绝对写法指的是仓库根
-                    if (knownDocument(target$.path)) return target$.path;
+                    // 1) 第一段是清单里的目录（例如 /assets、/政治）
                     if (state.dirs[top]) return target$.path;
-                    if (!fromFile || fromFile.indexOf("/") < 0) return target$.path;
-                    return resolveRelative(fromFile, target$.path);
+                    // 2) 清单里确实有这个路径（例如文档都在根目录时的 /QA.md）
+                    if (knownDocument(target$.path)) return target$.path;
+                    // 3) 文档本身在子目录里，绝对写法指的是仓库根；
+                    //    文档搬进 assets/ 之后，/毛中特.md 要落到 assets/毛中特.md
+                    var local = resolveRelative(fromFile, target$.path);
+                    if (knownDocument(local)) return local;
+                    return local;
                 }
                 return resolveRelative(fromFile, target$.path);
             }
@@ -1051,6 +1068,7 @@
             }
 
             function resolveDocName(name) {
+                if (!name) return null;
                 if (state.byFile[name]) return name;
                 var lower = name.toLowerCase();
                 var hit = null;
@@ -1059,7 +1077,16 @@
                     hit = key;
                     return true;
                 });
-                return hit;
+                if (hit) return hit;
+                // 文档被挪进 assets/ 之类的目录后，仍然支持只写文件名；
+                // 只有该文件名在清单里唯一时才这么解析，避免歧义。
+                if (name.indexOf("/") < 0) {
+                    var matches = Object.keys(state.byFile).filter(function (key) {
+                        return key.split("/").pop().toLowerCase() === lower;
+                    });
+                    if (matches.length === 1) return matches[0];
+                }
+                return null;
             }
 
             /** 与 GitHub 一致的标题锚点：小写、去标点、空格转连字符 */
@@ -1265,19 +1292,24 @@
                     return groupRank(a) - groupRank(b) || a.localeCompare(b, "zh-Hans-CN");
                 });
 
+                // 只有一组（文档都放在 assets/ 这样的同一个目录里）时不必显示分组标题
+                var flat = names.length === 1;
+
                 var html = names.map(function (name) {
                     var items = groups[name].map(function (doc) {
                         var active = doc.file === state.current ? " active" : "";
                         var tip = doc.file + (doc.heading ? "\n首个标题：" + doc.heading : "");
+                        var relative = docRelativePath(doc.file);
                         var meta = [];
                         if (doc.words) meta.push("约 " + formatCount(doc.words) + " 字");
-                        if (doc.file.indexOf("/") >= 0) meta.push(baseName(doc.file));
+                        if (relative.indexOf("/") >= 0) meta.push(relative.slice(0, relative.lastIndexOf("/")));
                         return '<button type="button" class="doc-link' + active + '" data-file="' +
                             escapeHtml(doc.file) + '" title="' + escapeHtml(tip) + '">' +
                             '<span class="name">' + highlight(doc.title, state.query.trim()) + "</span>" +
                             (meta.length ? '<span class="meta">' + escapeHtml(meta.join(" · ")) + "</span>" : "") +
                             "</button>";
                     }).join("");
+                    if (flat) return '<section class="group group-flat">' + items + "</section>";
                     return '<section class="group"><h2><span>' + escapeHtml(name) + "</span><span>" +
                         groups[name].length + "</span></h2>" + items + "</section>";
                 }).join("");

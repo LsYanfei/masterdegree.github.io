@@ -35,7 +35,7 @@ function extractFunction(name) {
 }
 
 const functionNames = [
-  'stripExt', 'groupOf', 'baseName', 'normalizePath', 'encodePath',
+  'stripExt', 'groupOf', 'isWrapperDir', 'docRelativePath', 'baseName', 'normalizePath', 'encodePath',
   'resolveHref', 'knownDocument', 'locationBase', 'toSiteUrl', 'resolveRelative', 'resolveDocName',
   'slugify', 'looseKey', 'escapeHtml', 'parseHash', 'hashFor',
 ];
@@ -60,7 +60,7 @@ function createContext({ pathname = '/repo/', files = [], dirs = [] } = {}) {
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
   const source = [
-    'var CONFIG = { rootGroup: "其他资料", groupOrder: [], fallbackDocuments: [] };',
+    'var CONFIG = { rootGroup: "其他资料", wrapperDirs: ["assets"], groupOrder: [], fallbackDocuments: [] };',
     'var state = { documents: [], byFile: {}, dirs: {}, current: null };',
     ...functionNames.map(extractFunction),
     'var api = {' + functionNames.join(', ') + '};',
@@ -88,12 +88,20 @@ function check(label, actual, expected) {
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'md-index.json'), 'utf8'));
 const files = manifest.documents.map((doc) => doc.file);
 
-// 场景 A：当前仓库的真实布局（文档都在根目录，more/ 只放 PDF）
+// 场景 A：当前仓库的真实布局（文档都在 assets/，more/ 只放 PDF）
 const flat = createContext({ pathname: '/repo/', files, dirs: ['more'] });
 const api = flat.api;
 const sandbox = flat.sandbox;
 
-// 场景 B：文档放进子目录时的布局（验证分组后的行为）
+// 场景 B：旧的根目录布局（保持向后兼容，文档摆在仓库根）
+const rootLayout = createContext({
+  pathname: '/repo/',
+  files: ['马原.md', '毛中特.md', 'QA.md'],
+  dirs: ['more'],
+});
+const rapi = rootLayout.api;
+
+// 场景 C：文档放进子目录时的布局（验证分组后的行为）
 const nested = createContext({
   pathname: '/repo/',
   files: ['政治/马原.md', '政治/史纲.md', '计算机/数据结构31.md', 'QA.md'],
@@ -108,14 +116,28 @@ check('normalizePath 保留首部 ..', api.normalizePath('../b.md').path, '../b.
 check('normalizePath 保留绝对标记', api.normalizePath('/x.md').absolute, true);
 check('normalizePath 去锚点', api.normalizePath('毛中特.md#abc').path, '毛中特.md');
 check('相对链接回到上级', api.resolveHref('sub/a.md', '../b.md'), 'b.md');
-check('根级文档的绝对链接（GitHub 风格）', api.resolveHref('马原.md', '/QA.md'), 'QA.md');
-check('根级文档指向子目录', api.resolveHref('QA.md', '/more/同济.pdf'), 'more/同济.pdf');
 check('带锚点的跨文档链接保留锚点', api.hashFor('QA.md', '计组'), '#doc=QA.md&h=%E8%AE%A1%E7%BB%84');
 check('toSiteUrl 追加 Pages 子路径', api.toSiteUrl('/more/x.pdf'), 'repo/more/x.pdf');
 check('toSiteUrl 已在子路径内不重复', api.toSiteUrl('/repo/more/x.pdf'), 'repo/more/x.pdf');
 check('toSiteUrl 根文档不重复前缀', api.toSiteUrl('/QA.md'), 'repo/QA.md');
-check('resolveDocName 大小写不敏感', api.resolveDocName('qa.md'), 'QA.md');
-check('resolveDocName 未命中返回空', api.resolveDocName('不存在.md'), null);
+check('resolveDocName 大小写不敏感', api.resolveDocName('assets/qa.md'), 'assets/QA.md');
+
+console.log('== assets 布局（当前仓库）==');
+check('assets 内的兄弟引用', api.resolveHref('assets/习思想.md', '/毛中特.md'), 'assets/毛中特.md');
+check('assets 内的同级相对引用', api.resolveHref('assets/习思想.md', '毛中特.md'), 'assets/毛中特.md');
+check('assets 内的图片引用', api.resolveHref('assets/数学概念.md', 'picture/导数.png'), 'assets/picture/导数.png');
+check('assets 目录本身就是已知目录', api.resolveHref('assets/习思想.md', '/assets/毛中特.md'), 'assets/毛中特.md');
+check('assets 内的 PDF 引用', api.resolveHref('assets/QA.md', '/more/同济.pdf'), 'more/同济.pdf');
+check('组名不显示 assets', api.groupOf('assets/马原.md'), '其他资料');
+check('assets 下的子目录仍能分组', api.groupOf('assets/政治/马原.md'), '政治');
+check('展示路径去掉 assets', api.docRelativePath('assets/马原.md'), '马原.md');
+check('只写文件名也能定位', api.resolveDocName('马原.md'), 'assets/马原.md');
+check('文件名有歧义时不乱猜', api.resolveDocName('不存在.md'), null);
+
+console.log('== 旧根目录布局（向后兼容）==');
+check('根级文档的绝对链接（GitHub 风格）', rapi.resolveHref('马原.md', '/QA.md'), 'QA.md');
+check('根级文档指向子目录', rapi.resolveHref('QA.md', '/more/同济.pdf'), 'more/同济.pdf');
+check('根级文档只写文件名', rapi.resolveDocName('毛中特.md'), '毛中特.md');
 
 console.log('== 子目录布局（分组后） ==');
 check('同级引用', napi.resolveHref('政治/马原.md', '史纲.md'), '政治/史纲.md');
@@ -124,7 +146,7 @@ check('GitHub 绝对写法命中已知文件', napi.resolveHref('政治/马原.m
 check('GitHub 绝对写法命中已知目录', napi.resolveHref('政治/马原.md', '/政治/史纲.md'), '政治/史纲.md');
 check('跨目录引用', napi.resolveHref('政治/马原.md', '/计算机/数据结构31.md'), '计算机/数据结构31.md');
 check('仓库内已知目录的绝对链接', napi.resolveHref('政治/马原.md', '/more/同济.pdf'), 'more/同济.pdf');
-check('仓库外站点资源退回相对', napi.resolveHref('政治/马原.md', '/assets/x.png'), '政治/assets/x.png');
+check('仓库外站点资源退回相对', napi.resolveHref('政治/马原.md', '/x.png'), '政治/x.png');
 
 console.log('== 锚点规则 ==');
 check('slugify 保留中文与数字', api.slugify('6.3 邓小平理论的主要内容'), '63-邓小平理论的主要内容');
@@ -140,11 +162,11 @@ for (const [anchor, heading] of [
 }
 
 console.log('== 真实文档里的跨文档链接 ==');
-// 来自 习思想.md / 毛中特.md / 计组28.md 的实际写法
+// 来自 习思想.md / 毛中特.md / 计组28.md 的实际写法（文档现在都在 assets/ 里）
 const linkCases = [
-  ['习思想.md', '/毛中特.md#马克思主义中国化时代化', '毛中特.md', '马克思主义中国化时代化'],
-  ['毛中特.md', '/史纲.md#82-党在过渡时期的总路线及其实施', '史纲.md', '82-党在过渡时期的总路线及其实施'],
-  ['计组28.md', '/QA.md#计组', 'QA.md', '计组'],
+  ['assets/习思想.md', '/毛中特.md#马克思主义中国化时代化', 'assets/毛中特.md', '马克思主义中国化时代化'],
+  ['assets/毛中特.md', '/史纲.md#82-党在过渡时期的总路线及其实施', 'assets/史纲.md', '82-党在过渡时期的总路线及其实施'],
+  ['assets/计组28.md', '/QA.md#计组', 'assets/QA.md', '计组'],
 ];
 for (const [from, href, expectedDoc, expectedAnchor] of linkCases) {
   const [target, anchor] = href.split('#');
@@ -156,11 +178,14 @@ for (const [from, href, expectedDoc, expectedAnchor] of linkCases) {
 
 console.log('== 清单本身 ==');
 check('清单文档数', manifest.documents.length, files.length);
+check('文档都放在 assets/ 下', files.every((file) => file.startsWith('assets/')), true,
+  files.filter((f) => !f.startsWith('assets/')).join(', '));
 const titles = manifest.documents.map((doc) => doc.title);
 check('标题里没有 HTML', titles.some((title) => /[<>]/.test(title)), false);
 check('每篇都有标题', titles.every((title) => typeof title === 'string' && title.length > 0), true);
 const duplicates = titles.filter((title, index) => titles.indexOf(title) !== index);
 check('标题无重复', duplicates, []);
+check('草稿 testClean.md 不在清单里', files.some((file) => /testclean/i.test(file)), false);
 
 console.log('');
 if (failures.length) {

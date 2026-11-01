@@ -3,9 +3,9 @@
  * 把单个 Markdown 文档转成独立 HTML（离线预览 / 排查公式与图表识别）。
  *
  * 用法：
- *   node tools/render-md.mjs 数学解法.md                 # 输出到 stdout
- *   node tools/render-md.mjs 计网28.md -o out.html       # 写到文件
- *   node tools/render-md.mjs 计网28.md --body-only       # 只要正文片段
+ *   node tools/render-md.mjs assets/数学解法.md              # 输出到 stdout
+ *   node tools/render-md.mjs assets/计网28.md -o out.html    # 写到文件
+ *   node tools/render-md.mjs assets/计网28.md --body-only    # 只要正文片段
  *
  * 这里复用与 index.html 相同的数学规则，用来在终端里确认公式有没有被正确识别。
  * 线上真正的渲染仍由浏览器里的 index.html 负责。

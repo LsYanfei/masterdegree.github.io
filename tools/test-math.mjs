@@ -195,13 +195,15 @@ for (const [label, input, assert] of cases) {
 /* ===== 真实文档 + KaTeX 校验 ===== */
 
 console.log('\n== 真实文档（真实 KaTeX 校验）==');
-const files = fs.readdirSync(ROOT)
+// 文档统一放在 assets/；同时兼容直接摆在仓库根的情况
+const DOC_DIR = fs.existsSync(path.join(ROOT, 'assets')) ? path.join(ROOT, 'assets') : ROOT;
+const files = fs.readdirSync(DOC_DIR)
   .filter((f) => f.endsWith('.md') && !/^test/i.test(f))
   .sort();
 
 const allMath = [];
 for (const file of files) {
-  const source = fs.readFileSync(path.join(ROOT, file), 'utf8');
+  const source = fs.readFileSync(path.join(DOC_DIR, file), 'utf8');
   const html = parse(source);
   const found = [];
   const re = /<(span|div) class="katex-(?:wrap|block)" data-display="([01])">([\s\S]*?)<\/\1>/g;
@@ -240,10 +242,10 @@ console.log(`\n合计公式 ${allMath.length}（块级 ${allMath.filter((m) => m
 /* ===== 真实文档的 mermaid 块 ===== */
 
 console.log('\n== 真实文档的 mermaid ==');
-const mermaidFiles = files.filter((f) => /```mermaid/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+const mermaidFiles = files.filter((f) => /```mermaid/.test(fs.readFileSync(path.join(DOC_DIR, f), 'utf8')));
 check('至少有一个文档包含 mermaid', mermaidFiles.length > 0);
 for (const file of mermaidFiles) {
-  const source = fs.readFileSync(path.join(ROOT, file), 'utf8');
+  const source = fs.readFileSync(path.join(DOC_DIR, file), 'utf8');
   const html = parse(source);
   const blocks = (html.match(/<pre><code class="language-mermaid">/g) ?? []).length;
   const inSource = (source.match(/```mermaid/g) ?? []).length;
@@ -268,7 +270,8 @@ for (const needle of [
   'katex.min.css',
   'mhchem.min.js',
   'copy-tex.min.js',
-  'mermaid@11.4.1'
+  'mermaid@11.4.1',
+  'wrapperDirs: ["assets"]'
 ]) {
   check(`index.html 含 ${needle}`, appHtml.includes(needle));
 }
