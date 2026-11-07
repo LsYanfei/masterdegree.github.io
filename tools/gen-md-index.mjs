@@ -35,7 +35,7 @@ const IGNORE_BASENAMES = new Set([
   'changelog.md',
   'license.md',
   // 临时草稿：内容不全且在本机为只读，不应出现在站点上
-  'testclean.md',
+  // 'testclean.md',
 ]);
 
 function fail(message) {
